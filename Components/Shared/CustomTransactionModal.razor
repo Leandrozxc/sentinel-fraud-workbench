@@ -1,0 +1,120 @@
+@inject FraudWorkbenchService Workbench
+
+@if (IsOpen)
+{
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+        <div class="card w-full max-w-lg overflow-hidden shadow-2xl">
+            <div class="flex items-center justify-between border-b border-borderline px-5 py-4">
+                <div>
+                    <p class="font-mono text-[11px] uppercase tracking-wider text-accent">Live Rule Engine Tester</p>
+                    <h2 class="text-base font-semibold text-white">Submit Custom Test Transaction</h2>
+                </div>
+                <button @onclick="Close" class="rounded-md px-2 py-1 text-xs text-muted hover:bg-surface hover:text-white">ESC</button>
+            </div>
+
+            <div class="space-y-4 p-5 text-sm">
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                        <label class="mb-1 block text-xs font-medium text-muted">Account</label>
+                        <select @bind="_accountId" class="w-full rounded-lg border border-borderline bg-surface px-3 py-2 text-xs text-white focus:border-accent focus:outline-none">
+                            @foreach (var acc in _accounts)
+                            {
+                                <option value="@acc.Id">@acc.HolderName (@acc.Id · @acc.HomeCity)</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="mb-1 block text-xs font-medium text-muted">Device</label>
+                        <select @bind="_deviceId" class="w-full rounded-lg border border-borderline bg-surface px-3 py-2 text-xs text-white focus:border-accent focus:outline-none">
+                            @foreach (var dev in _devices)
+                            {
+                                <option value="@dev.Id">@dev.Id — @dev.OsName @(dev.IsEmulatorOrVpn ? "[VPN/EMU]" : "")</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                        <label class="mb-1 block text-xs font-medium text-muted">Merchant</label>
+                        <select @bind="_merchantId" class="w-full rounded-lg border border-borderline bg-surface px-3 py-2 text-xs text-white focus:border-accent focus:outline-none">
+                            @foreach (var m in _merchants)
+                            {
+                                <option value="@m.Id">@m.Name (@m.RiskTier Risk)</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="mb-1 block text-xs font-medium text-muted">Checkout City</label>
+                        <select @bind="_cityIndex" class="w-full rounded-lg border border-borderline bg-surface px-3 py-2 text-xs text-white focus:border-accent focus:outline-none">
+                            @for (var i = 0; i < TransactionSimulatorService.Cities.Count; i++)
+                            {
+                                var c = TransactionSimulatorService.Cities[i];
+                                <option value="@i">@c.City, @c.Country</option>
+                            }
+                        </select>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                        <label class="mb-1 block text-xs font-medium text-muted">Amount (USD)</label>
+                        <input type="number" step="0.01" min="1" @bind="_amount"
+                               class="w-full rounded-lg border border-borderline bg-surface px-3 py-2 font-mono text-xs text-white focus:border-accent focus:outline-none" />
+                    </div>
+
+                    <div>
+                        <label class="mb-1 block text-xs font-medium text-muted">IP Address (optional)</label>
+                        <input type="text" @bind="_ipAddress" placeholder="Auto from city or e.g. 45.133.172.90"
+                               class="w-full rounded-lg border border-borderline bg-surface px-3 py-2 font-mono text-xs text-white placeholder:text-slate-500 focus:border-accent focus:outline-none" />
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2.5 border-t border-borderline bg-surface/40 px-5 py-3.5">
+                <button @onclick="Close" class="rounded-lg border border-borderline px-3.5 py-2 text-xs font-medium text-muted hover:text-white">
+                    Cancel
+                </button>
+                <button @onclick="Submit" class="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500">
+                    Evaluate &amp; Ingest Transaction
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<CustomTxRequest> OnSubmit { get; set; }
+
+    public sealed record CustomTxRequest(string AccountId, string DeviceId, string MerchantId, CityLocation Location, string IpAddress, decimal Amount);
+
+    private IReadOnlyList<Account> _accounts = [];
+    private IReadOnlyList<Device> _devices = [];
+    private IReadOnlyList<Merchant> _merchants = [];
+
+    private string _accountId = "ACC-1001";
+    private string _deviceId = "DEV-RING";
+    private string _merchantId = "MRC-04";
+    private int _cityIndex = 4; // London
+    private decimal _amount = 2950.00m;
+    private string _ipAddress = "45.133.172.90";
+
+    protected override void OnInitialized()
+    {
+        _accounts = Workbench.GetAccounts();
+        _devices = Workbench.GetDevices();
+        _merchants = Workbench.GetMerchants();
+    }
+
+    private Task Close() => OnClose.InvokeAsync();
+
+    private async Task Submit()
+    {
+        var location = TransactionSimulatorService.Cities[_cityIndex];
+        await OnSubmit.InvokeAsync(new CustomTxRequest(_accountId, _deviceId, _merchantId, location, _ipAddress, Math.Max(1m, _amount)));
+    }
+}

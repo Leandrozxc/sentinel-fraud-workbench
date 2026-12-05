@@ -1,106 +1,249 @@
 @page "/"
+@implements IDisposable
 @inject FraudWorkbenchService Workbench
+@inject TransactionSimulatorService Simulator
 
-<PageTitle>Sentinel — Phase 1 Risk Engine</PageTitle>
+<PageTitle>Sentinel — Live Fraud Command Center</PageTitle>
 
-<div class="space-y-6">
-    <div class="flex flex-wrap items-end justify-between gap-4">
-        <div>
-            <p class="font-mono text-xs uppercase tracking-widest text-accent">Phase 1 — Foundation & Risk Engine</p>
-            <h1 class="mt-1 text-2xl font-semibold tracking-tight text-white">Deterministic Fraud Scoring Preview</h1>
-        </div>
-        <p class="text-xs text-muted">
-            Seeded with normal baseline traffic, impossible travel, velocity burst, and a 3-account shared-device ring.
-        </p>
-    </div>
+<div class="space-y-4">
+    <KpiStrip Kpis="_kpis" />
 
-    <div class="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <div class="card p-4">
-            <p class="text-xs text-muted">Total Transactions</p>
-            <p class="mt-1 font-mono text-2xl font-semibold text-white">@_kpis.TotalTransactions</p>
-        </div>
-        <div class="card p-4">
-            <p class="text-xs text-muted">Flagged Transactions</p>
-            <p class="mt-1 font-mono text-2xl font-semibold text-amber-400">@_kpis.FlaggedCount</p>
-        </div>
-        <div class="card p-4">
-            <p class="text-xs text-muted">Critical Alerts</p>
-            <p class="mt-1 font-mono text-2xl font-semibold text-red-400">@_kpis.CriticalCount</p>
-        </div>
-        <div class="card p-4">
-            <p class="text-xs text-muted">Flagged Volume</p>
-            <p class="mt-1 font-mono text-2xl font-semibold text-white">$@_kpis.FlaggedVolumeUsd.ToString("N2")</p>
-        </div>
-    </div>
+    <SimulatorToolbar IsRunning="Simulator.IsRunning"
+                      IsInjecting="_isInjecting"
+                      StatusBanner="Simulator.LastEventBanner"
+                      OnToggleStream="ToggleStream"
+                      OnInjectFraudRing="InjectFraudRingAsync"
+                      OnInjectImpossibleTravel="InjectImpossibleTravelAsync"
+                      OnOpenCustomModal="() => _isCustomModalOpen = true" />
 
-    <div class="card overflow-hidden">
-        <div class="flex items-center justify-between border-b border-borderline px-5 py-3">
-            <h2 class="text-sm font-semibold text-white">Scored Seed Transactions</h2>
-            <span class="font-mono text-xs text-muted">@_kpis.OpenCases open cases auto-generated</span>
-        </div>
-        <div class="overflow-x-auto">
-            <table class="w-full text-left text-sm">
-                <thead class="border-b border-borderline bg-surface/60 text-xs uppercase text-muted">
-                    <tr>
-                        <th class="px-4 py-3">TX ID</th>
-                        <th class="px-4 py-3">Account</th>
-                        <th class="px-4 py-3">Merchant</th>
-                        <th class="px-4 py-3">Location</th>
-                        <th class="px-4 py-3 text-right">Amount</th>
-                        <th class="px-4 py-3">Risk</th>
-                        <th class="px-4 py-3">Triggered Rules</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-borderline/60">
-                    @foreach (var tx in _transactions)
-                    {
-                        var account = Workbench.GetAccount(tx.AccountId);
-                        var merchant = Workbench.GetMerchant(tx.MerchantId);
-                        <tr class="hover:bg-surface/40">
-                            <td class="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-300">@tx.Id</td>
-                            <td class="px-4 py-3">
-                                <div class="font-medium text-white">@account.HolderName</div>
-                                <div class="font-mono text-[11px] text-muted">@tx.AccountId · @tx.DeviceId</div>
-                            </td>
-                            <td class="px-4 py-3 text-slate-300">@merchant.Name</td>
-                            <td class="px-4 py-3 text-xs text-muted">@tx.City, @tx.Country</td>
-                            <td class="whitespace-nowrap px-4 py-3 text-right font-mono font-medium text-white">$@tx.Amount.ToString("N2")</td>
-                            <td class="whitespace-nowrap px-4 py-3">
-                                <span class="@RiskBadgeClass(tx.RiskLevel)">@tx.RiskLevel (@tx.RiskScore)</span>
-                            </td>
-                            <td class="px-4 py-3">
-                                @if (tx.RuleHits.Count == 0)
-                                {
-                                    <span class="text-xs text-muted">Clean</span>
-                                }
-                                else
-                                {
-                                    <div class="flex flex-wrap gap-1.5">
-                                        @foreach (var hit in tx.RuleHits)
-                                        {
-                                            <span class="rounded border border-borderline bg-surface px-2 py-0.5 text-[11px] text-slate-200" title="@hit.Evidence">
-                                                @hit.Title (+@hit.Points)
-                                            </span>
-                                        }
-                                    </div>
-                                }
-                            </td>
+    <div class="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <!-- Left/Main: Live Transaction Stream -->
+        <div class="card flex flex-col overflow-hidden xl:col-span-8">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-borderline px-4 py-3">
+                <div class="flex items-center gap-2">
+                    <h2 class="text-sm font-semibold text-white">Live Transaction Stream</h2>
+                    <span class="rounded bg-surface px-2 py-0.5 font-mono text-[11px] text-muted">
+                        @FilteredTransactions.Count() shown
+                    </span>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <input type="text"
+                           @bind="_searchQuery"
+                           @bind:event="oninput"
+                           placeholder="Search TX, account, city, IP..."
+                           class="w-48 rounded-lg border border-borderline bg-obsidian px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-accent focus:outline-none sm:w-56" />
+
+                    <div class="flex items-center rounded-lg border border-borderline bg-obsidian p-0.5 text-[11px]">
+                        @foreach (var filter in _riskFilters)
+                        {
+                            <button @onclick="() => _selectedRiskFilter = filter"
+                                    class="@(_selectedRiskFilter == filter
+                                        ? "rounded-md bg-surface px-2.5 py-1 font-semibold text-white"
+                                        : "rounded-md px-2.5 py-1 text-muted hover:text-slate-200")">
+                                @filter
+                            </button>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <div class="max-h-[640px] overflow-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="sticky top-0 z-10 border-b border-borderline bg-surface/95 text-[11px] uppercase tracking-wider text-muted backdrop-blur">
+                        <tr>
+                            <th class="px-4 py-2.5">TX / Time</th>
+                            <th class="px-4 py-2.5">Account &amp; Device</th>
+                            <th class="px-4 py-2.5">Merchant</th>
+                            <th class="px-4 py-2.5">Location</th>
+                            <th class="px-4 py-2.5 text-right">Amount</th>
+                            <th class="px-4 py-2.5">Risk Score</th>
+                            <th class="px-4 py-2.5">Signals</th>
                         </tr>
-                    }
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody class="divide-y divide-borderline/60">
+                        @foreach (var tx in FilteredTransactions)
+                        {
+                            var account = Workbench.GetAccount(tx.AccountId);
+                            var merchant = Workbench.GetMerchant(tx.MerchantId);
+                            var isSelected = _selectedTxId == tx.Id;
+
+                            <tr @onclick="() => SelectTransaction(tx)"
+                                class="cursor-pointer transition @(isSelected
+                                    ? "bg-accent/15"
+                                    : tx.RiskLevel == RiskLevel.Critical
+                                        ? "bg-red-500/[0.04] hover:bg-red-500/[0.09]"
+                                        : "hover:bg-surface/60")">
+                                <td class="whitespace-nowrap px-4 py-3">
+                                    <div class="font-mono font-semibold text-slate-200">@tx.Id</div>
+                                    <div class="font-mono text-[10px] text-muted">@tx.TimestampUtc.ToString("HH:mm:ss") UTC</div>
+                                </td>
+                                <td class="px-4 py-3">
+                                    <div class="font-medium text-white">@account.HolderName</div>
+                                    <div class="font-mono text-[10px] text-muted">@tx.AccountId · @tx.DeviceId</div>
+                                </td>
+                                <td class="px-4 py-3">
+                                    <div class="text-slate-200">@merchant.Name</div>
+                                    <div class="text-[10px] text-muted">@merchant.Category</div>
+                                </td>
+                                <td class="whitespace-nowrap px-4 py-3">
+                                    <div class="text-slate-300">@tx.City, @tx.Country</div>
+                                    <div class="font-mono text-[10px] text-muted">@tx.IpAddress</div>
+                                </td>
+                                <td class="whitespace-nowrap px-4 py-3 text-right font-mono font-semibold text-white">
+                                    $@tx.Amount.ToString("N2")
+                                </td>
+                                <td class="whitespace-nowrap px-4 py-3">
+                                    <span class="@RiskBadgeClass(tx.RiskLevel)">@tx.RiskLevel · @tx.RiskScore</span>
+                                </td>
+                                <td class="px-4 py-3">
+                                    @if (tx.RuleHits.Count == 0)
+                                    {
+                                        <span class="text-[11px] text-muted">Clean</span>
+                                    }
+                                    else
+                                    {
+                                        <div class="flex flex-wrap gap-1">
+                                            @foreach (var hit in tx.RuleHits.Take(2))
+                                            {
+                                                <span class="rounded border border-borderline bg-obsidian/80 px-1.5 py-0.5 text-[10px] text-slate-200">
+                                                    @hit.Title
+                                                </span>
+                                            }
+                                            @if (tx.RuleHits.Count > 2)
+                                            {
+                                                <span class="rounded border border-borderline bg-obsidian/80 px-1.5 py-0.5 font-mono text-[10px] text-muted">
+                                                    +@(tx.RuleHits.Count - 2)
+                                                </span>
+                                            }
+                                        </div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Right: Live Transaction Inspector -->
+        <div class="xl:col-span-4 xl:max-h-[700px]">
+            <TransactionInspectorDrawer Transaction="SelectedTransaction" />
         </div>
     </div>
 </div>
 
+<CustomTransactionModal IsOpen="_isCustomModalOpen"
+                        OnClose="() => _isCustomModalOpen = false"
+                        OnSubmit="HandleCustomSubmit" />
+
 @code {
+    private static readonly string[] _riskFilters = ["All", "Critical", "Elevated", "Low"];
+
     private IReadOnlyList<Transaction> _transactions = [];
     private WorkbenchKpis _kpis = new(0, 0, 0, 0, 0, 0);
 
+    private string _selectedRiskFilter = "All";
+    private string _searchQuery = string.Empty;
+    private string? _selectedTxId;
+    private bool _isCustomModalOpen;
+    private bool _isInjecting;
+
+    private Transaction? SelectedTransaction => _transactions.FirstOrDefault(t => t.Id == _selectedTxId);
+
+    private IEnumerable<Transaction> FilteredTransactions => _transactions.Where(tx =>
+    {
+        if (_selectedRiskFilter != "All" && !tx.RiskLevel.ToString().Equals(_selectedRiskFilter, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(_searchQuery))
+        {
+            return true;
+        }
+
+        var q = _searchQuery.Trim();
+        var account = Workbench.GetAccount(tx.AccountId);
+        var merchant = Workbench.GetMerchant(tx.MerchantId);
+
+        return tx.Id.Contains(q, StringComparison.OrdinalIgnoreCase)
+               || tx.AccountId.Contains(q, StringComparison.OrdinalIgnoreCase)
+               || account.HolderName.Contains(q, StringComparison.OrdinalIgnoreCase)
+               || merchant.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+               || tx.City.Contains(q, StringComparison.OrdinalIgnoreCase)
+               || tx.IpAddress.Contains(q, StringComparison.OrdinalIgnoreCase)
+               || tx.DeviceId.Contains(q, StringComparison.OrdinalIgnoreCase);
+    });
+
     protected override void OnInitialized()
+    {
+        RefreshSnapshot();
+        _selectedTxId = _transactions.FirstOrDefault(t => t.RiskLevel == RiskLevel.Critical)?.Id
+                        ?? _transactions.FirstOrDefault()?.Id;
+
+        Workbench.OnChange += HandleWorkbenchChanged;
+        Simulator.OnSimulatorStateChanged += HandleWorkbenchChanged;
+    }
+
+    private void RefreshSnapshot()
     {
         _transactions = Workbench.GetTransactions();
         _kpis = Workbench.GetKpis();
+    }
+
+    private void HandleWorkbenchChanged()
+    {
+        InvokeAsync(() =>
+        {
+            RefreshSnapshot();
+            StateHasChanged();
+        });
+    }
+
+    private void SelectTransaction(Transaction tx)
+    {
+        _selectedTxId = tx.Id;
+    }
+
+    private void ToggleStream() => Simulator.ToggleStream();
+
+    private async Task InjectFraudRingAsync()
+    {
+        _isInjecting = true;
+        try
+        {
+            await Simulator.InjectFraudRingAttackAsync();
+            RefreshSnapshot();
+            _selectedTxId = _transactions.FirstOrDefault()?.Id;
+        }
+        finally
+        {
+            _isInjecting = false;
+        }
+    }
+
+    private async Task InjectImpossibleTravelAsync()
+    {
+        _isInjecting = true;
+        try
+        {
+            await Simulator.InjectImpossibleTravelAsync();
+            RefreshSnapshot();
+            _selectedTxId = _transactions.FirstOrDefault()?.Id;
+        }
+        finally
+        {
+            _isInjecting = false;
+        }
+    }
+
+    private void HandleCustomSubmit(CustomTransactionModal.CustomTxRequest req)
+    {
+        var tx = Simulator.SubmitCustomTransaction(req.AccountId, req.DeviceId, req.MerchantId, req.Location, req.IpAddress, req.Amount);
+        _isCustomModalOpen = false;
+        RefreshSnapshot();
+        _selectedTxId = tx.Id;
     }
 
     private static string RiskBadgeClass(RiskLevel level) => level switch
@@ -109,4 +252,10 @@
         RiskLevel.Elevated => "badge-elevated",
         _ => "badge-low"
     };
+
+    public void Dispose()
+    {
+        Workbench.OnChange -= HandleWorkbenchChanged;
+        Simulator.OnSimulatorStateChanged -= HandleWorkbenchChanged;
+    }
 }

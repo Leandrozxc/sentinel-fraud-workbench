@@ -1,0 +1,39 @@
+<div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
+    <div class="card p-4">
+        <p class="text-[11px] font-medium uppercase tracking-wider text-muted">Total Transactions</p>
+        <p class="mt-1.5 font-mono text-2xl font-semibold text-white">@Kpis.TotalTransactions</p>
+        <p class="mt-1 text-[11px] text-muted">Real-time SignalR feed</p>
+    </div>
+
+    <div class="card p-4">
+        <p class="text-[11px] font-medium uppercase tracking-wider text-muted">Flagged Rate</p>
+        <p class="mt-1.5 font-mono text-2xl font-semibold text-amber-400">@FlaggedRatePercent.ToString("0.0")%</p>
+        <p class="mt-1 text-[11px] text-muted">@Kpis.FlaggedCount elevated or critical</p>
+    </div>
+
+    <div class="card p-4">
+        <p class="text-[11px] font-medium uppercase tracking-wider text-muted">Critical Alerts</p>
+        <p class="mt-1.5 font-mono text-2xl font-semibold text-red-400">@Kpis.CriticalCount</p>
+        <p class="mt-1 text-[11px] text-muted">Score &ge; 70 threshold</p>
+    </div>
+
+    <div class="card p-4">
+        <p class="text-[11px] font-medium uppercase tracking-wider text-muted">Flagged Volume</p>
+        <p class="mt-1.5 font-mono text-2xl font-semibold text-white">$@Kpis.FlaggedVolumeUsd.ToString("N2")</p>
+        <p class="mt-1 text-[11px] text-muted">At-risk exposure</p>
+    </div>
+
+    <div class="card col-span-2 p-4 lg:col-span-1">
+        <p class="text-[11px] font-medium uppercase tracking-wider text-muted">Open Cases</p>
+        <p class="mt-1.5 font-mono text-2xl font-semibold text-accent">@Kpis.OpenCases</p>
+        <p class="mt-1 text-[11px] text-muted">@Kpis.FrozenAccounts frozen accounts</p>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public WorkbenchKpis Kpis { get; set; } = default!;
+
+    private double FlaggedRatePercent => Kpis.TotalTransactions == 0
+        ? 0
+        : (double)Kpis.FlaggedCount / Kpis.TotalTransactions * 100.0;
+}
