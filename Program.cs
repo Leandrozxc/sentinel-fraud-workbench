@@ -12,6 +12,7 @@ builder.Services.AddRazorComponents()
 builder.Services.AddSingleton<RiskScoringEngine>();
 builder.Services.AddSingleton<FraudWorkbenchService>();
 builder.Services.AddSingleton<TransactionSimulatorService>();
+builder.Services.AddSingleton<EntityGraphBuilder>();
 
 var app = builder.Build();
 

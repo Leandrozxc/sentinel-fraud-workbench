@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject FraudWorkbenchService Workbench
 @inject TransactionSimulatorService Simulator
+@inject EntityGraphBuilder GraphBuilder
 
 <PageTitle>Sentinel — Live Fraud Command Center</PageTitle>
 
@@ -17,8 +18,11 @@
                       OnOpenCustomModal="() => _isCustomModalOpen = true" />
 
     <div class="grid grid-cols-1 gap-4 xl:grid-cols-12">
-        <!-- Left/Main: Live Transaction Stream -->
-        <div class="card flex flex-col overflow-hidden xl:col-span-8">
+        <!-- Left/Main: Entity-Link Graph + Live Transaction Stream -->
+        <div class="space-y-4 xl:col-span-8">
+            <EntityLinkGraph Graph="_currentGraph" OnPivotAccount="PivotToAccount" />
+
+            <div class="card flex flex-col overflow-hidden">
             <div class="flex flex-wrap items-center justify-between gap-3 border-b border-borderline px-4 py-3">
                 <div class="flex items-center gap-2">
                     <h2 class="text-sm font-semibold text-white">Live Transaction Stream</h2>
@@ -48,7 +52,7 @@
                 </div>
             </div>
 
-            <div class="max-h-[640px] overflow-auto">
+            <div class="max-h-[420px] overflow-auto">
                 <table class="w-full text-left text-xs">
                     <thead class="sticky top-0 z-10 border-b border-borderline bg-surface/95 text-[11px] uppercase tracking-wider text-muted backdrop-blur">
                         <tr>
@@ -124,10 +128,11 @@
                     </tbody>
                 </table>
             </div>
+            </div>
         </div>
 
         <!-- Right: Live Transaction Inspector -->
-        <div class="xl:col-span-4 xl:max-h-[700px]">
+        <div class="xl:col-span-4 xl:max-h-[860px]">
             <TransactionInspectorDrawer Transaction="SelectedTransaction" />
         </div>
     </div>
@@ -146,6 +151,7 @@
     private string _selectedRiskFilter = "All";
     private string _searchQuery = string.Empty;
     private string? _selectedTxId;
+    private EntityGraphSnapshot? _currentGraph;
     private bool _isCustomModalOpen;
     private bool _isInjecting;
 
@@ -181,6 +187,7 @@
         RefreshSnapshot();
         _selectedTxId = _transactions.FirstOrDefault(t => t.RiskLevel == RiskLevel.Critical)?.Id
                         ?? _transactions.FirstOrDefault()?.Id;
+        RebuildGraph();
 
         Workbench.OnChange += HandleWorkbenchChanged;
         Simulator.OnSimulatorStateChanged += HandleWorkbenchChanged;
@@ -197,13 +204,31 @@
         InvokeAsync(() =>
         {
             RefreshSnapshot();
+            RebuildGraph();
             StateHasChanged();
         });
+    }
+
+    private void RebuildGraph()
+    {
+        var tx = SelectedTransaction;
+        _currentGraph = tx is null ? null : GraphBuilder.BuildForTransaction(tx);
     }
 
     private void SelectTransaction(Transaction tx)
     {
         _selectedTxId = tx.Id;
+        RebuildGraph();
+    }
+
+    private void PivotToAccount(string accountId)
+    {
+        var latestForAccount = _transactions.FirstOrDefault(t => t.AccountId == accountId);
+        if (latestForAccount is not null)
+        {
+            _selectedTxId = latestForAccount.Id;
+            RebuildGraph();
+        }
     }
 
     private void ToggleStream() => Simulator.ToggleStream();
@@ -216,6 +241,7 @@
             await Simulator.InjectFraudRingAttackAsync();
             RefreshSnapshot();
             _selectedTxId = _transactions.FirstOrDefault()?.Id;
+            RebuildGraph();
         }
         finally
         {
@@ -231,6 +257,7 @@
             await Simulator.InjectImpossibleTravelAsync();
             RefreshSnapshot();
             _selectedTxId = _transactions.FirstOrDefault()?.Id;
+            RebuildGraph();
         }
         finally
         {
@@ -244,6 +271,7 @@
         _isCustomModalOpen = false;
         RefreshSnapshot();
         _selectedTxId = tx.Id;
+        RebuildGraph();
     }
 
     private static string RiskBadgeClass(RiskLevel level) => level switch
