@@ -1,0 +1,17 @@
+<Router AppAssembly="typeof(Program).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+    <NotFound>
+        <LayoutView Layout="typeof(MainLayout)">
+            <section class="mx-auto flex min-h-[60vh] max-w-5xl flex-col items-start justify-center px-6">
+                <p class="font-mono text-xs uppercase tracking-widest text-muted">404</p>
+                <h1 class="mt-2 text-3xl font-semibold text-white">Route not found</h1>
+                <a href="/" class="mt-6 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-blue-500">
+                    Back to Workbench
+                </a>
+            </section>
+        </LayoutView>
+    </NotFound>
+</Router>

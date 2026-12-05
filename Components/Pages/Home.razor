@@ -1,0 +1,112 @@
+@page "/"
+@inject FraudWorkbenchService Workbench
+
+<PageTitle>Sentinel — Phase 1 Risk Engine</PageTitle>
+
+<div class="space-y-6">
+    <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+            <p class="font-mono text-xs uppercase tracking-widest text-accent">Phase 1 — Foundation & Risk Engine</p>
+            <h1 class="mt-1 text-2xl font-semibold tracking-tight text-white">Deterministic Fraud Scoring Preview</h1>
+        </div>
+        <p class="text-xs text-muted">
+            Seeded with normal baseline traffic, impossible travel, velocity burst, and a 3-account shared-device ring.
+        </p>
+    </div>
+
+    <div class="grid grid-cols-2 gap-4 md:grid-cols-4">
+        <div class="card p-4">
+            <p class="text-xs text-muted">Total Transactions</p>
+            <p class="mt-1 font-mono text-2xl font-semibold text-white">@_kpis.TotalTransactions</p>
+        </div>
+        <div class="card p-4">
+            <p class="text-xs text-muted">Flagged Transactions</p>
+            <p class="mt-1 font-mono text-2xl font-semibold text-amber-400">@_kpis.FlaggedCount</p>
+        </div>
+        <div class="card p-4">
+            <p class="text-xs text-muted">Critical Alerts</p>
+            <p class="mt-1 font-mono text-2xl font-semibold text-red-400">@_kpis.CriticalCount</p>
+        </div>
+        <div class="card p-4">
+            <p class="text-xs text-muted">Flagged Volume</p>
+            <p class="mt-1 font-mono text-2xl font-semibold text-white">$@_kpis.FlaggedVolumeUsd.ToString("N2")</p>
+        </div>
+    </div>
+
+    <div class="card overflow-hidden">
+        <div class="flex items-center justify-between border-b border-borderline px-5 py-3">
+            <h2 class="text-sm font-semibold text-white">Scored Seed Transactions</h2>
+            <span class="font-mono text-xs text-muted">@_kpis.OpenCases open cases auto-generated</span>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead class="border-b border-borderline bg-surface/60 text-xs uppercase text-muted">
+                    <tr>
+                        <th class="px-4 py-3">TX ID</th>
+                        <th class="px-4 py-3">Account</th>
+                        <th class="px-4 py-3">Merchant</th>
+                        <th class="px-4 py-3">Location</th>
+                        <th class="px-4 py-3 text-right">Amount</th>
+                        <th class="px-4 py-3">Risk</th>
+                        <th class="px-4 py-3">Triggered Rules</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-borderline/60">
+                    @foreach (var tx in _transactions)
+                    {
+                        var account = Workbench.GetAccount(tx.AccountId);
+                        var merchant = Workbench.GetMerchant(tx.MerchantId);
+                        <tr class="hover:bg-surface/40">
+                            <td class="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-300">@tx.Id</td>
+                            <td class="px-4 py-3">
+                                <div class="font-medium text-white">@account.HolderName</div>
+                                <div class="font-mono text-[11px] text-muted">@tx.AccountId · @tx.DeviceId</div>
+                            </td>
+                            <td class="px-4 py-3 text-slate-300">@merchant.Name</td>
+                            <td class="px-4 py-3 text-xs text-muted">@tx.City, @tx.Country</td>
+                            <td class="whitespace-nowrap px-4 py-3 text-right font-mono font-medium text-white">$@tx.Amount.ToString("N2")</td>
+                            <td class="whitespace-nowrap px-4 py-3">
+                                <span class="@RiskBadgeClass(tx.RiskLevel)">@tx.RiskLevel (@tx.RiskScore)</span>
+                            </td>
+                            <td class="px-4 py-3">
+                                @if (tx.RuleHits.Count == 0)
+                                {
+                                    <span class="text-xs text-muted">Clean</span>
+                                }
+                                else
+                                {
+                                    <div class="flex flex-wrap gap-1.5">
+                                        @foreach (var hit in tx.RuleHits)
+                                        {
+                                            <span class="rounded border border-borderline bg-surface px-2 py-0.5 text-[11px] text-slate-200" title="@hit.Evidence">
+                                                @hit.Title (+@hit.Points)
+                                            </span>
+                                        }
+                                    </div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@code {
+    private IReadOnlyList<Transaction> _transactions = [];
+    private WorkbenchKpis _kpis = new(0, 0, 0, 0, 0, 0);
+
+    protected override void OnInitialized()
+    {
+        _transactions = Workbench.GetTransactions();
+        _kpis = Workbench.GetKpis();
+    }
+
+    private static string RiskBadgeClass(RiskLevel level) => level switch
+    {
+        RiskLevel.Critical => "badge-critical",
+        RiskLevel.Elevated => "badge-elevated",
+        _ => "badge-low"
+    };
+}
