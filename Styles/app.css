@@ -5,6 +5,26 @@
 @layer base {
   html, body {
     @apply bg-obsidian text-slate-100 antialiased;
+    scrollbar-color: #242A3A #090B10;
+    scrollbar-width: thin;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #090B10;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #242A3A;
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #3B4660;
   }
 }
 
