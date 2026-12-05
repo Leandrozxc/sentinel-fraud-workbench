@@ -1,0 +1,27 @@
+# Environment variables (never commit real API keys)
+.env
+.env.local
+.env.*.local
+
+# .NET build artifacts
+bin/
+obj/
+*.user
+*.suo
+*.cache
+.vs/
+
+# Node / Tailwind
+node_modules/
+wwwroot/css/app.css
+
+# SQLite / local data
+*.db
+*.db-shm
+*.db-wal
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
