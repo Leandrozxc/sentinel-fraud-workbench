@@ -99,17 +99,15 @@
                 }
             </div>
 
-            <!-- Upcoming Phase 4 preview hook -->
-            <div class="rounded-lg border border-dashed border-borderline bg-obsidian/40 p-3 text-[11px] text-muted">
-                <p class="font-medium text-slate-300">Next Up — Phase 4 (Gemini Copilot):</p>
-                <p class="mt-0.5">Gemini will synthesize these triggered rules + the live Entity-Link Graph into a streaming Case Brief &amp; Suspicious Activity Report (SAR).</p>
-            </div>
+            <!-- Gemini AI Copilot & SAR Generator -->
+            <AiCopilotPanel Transaction="Transaction" Graph="Graph" />
         </div>
     }
 </div>
 
 @code {
     [Parameter] public Transaction? Transaction { get; set; }
+    [Parameter] public EntityGraphSnapshot? Graph { get; set; }
 
     private static string BadgeClass(RiskLevel level) => level switch
     {

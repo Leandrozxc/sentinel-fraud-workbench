@@ -129,6 +129,38 @@ public sealed class FraudWorkbenchService
         lock (_gate) { return _cases.ToList(); }
     }
 
+    public FraudCase? GetCaseById(string? caseId)
+    {
+        if (string.IsNullOrWhiteSpace(caseId)) return null;
+        lock (_gate) { return _cases.FirstOrDefault(c => c.Id == caseId); }
+    }
+
+    public void SaveCaseBrief(string? caseId, string brief)
+    {
+        if (string.IsNullOrWhiteSpace(caseId)) return;
+        lock (_gate)
+        {
+            var c = _cases.FirstOrDefault(x => x.Id == caseId);
+            if (c is not null)
+            {
+                c.AiBriefSummary = brief;
+            }
+        }
+    }
+
+    public void SaveCaseSar(string? caseId, string sar)
+    {
+        if (string.IsNullOrWhiteSpace(caseId)) return;
+        lock (_gate)
+        {
+            var c = _cases.FirstOrDefault(x => x.Id == caseId);
+            if (c is not null)
+            {
+                c.SarReportMarkdown = sar;
+            }
+        }
+    }
+
     public IReadOnlyList<Account> GetAccounts()
     {
         lock (_gate) { return _accounts.Values.OrderBy(a => a.Id).ToList(); }

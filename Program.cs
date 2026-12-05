@@ -13,6 +13,7 @@ builder.Services.AddSingleton<RiskScoringEngine>();
 builder.Services.AddSingleton<FraudWorkbenchService>();
 builder.Services.AddSingleton<TransactionSimulatorService>();
 builder.Services.AddSingleton<EntityGraphBuilder>();
+builder.Services.AddHttpClient<GeminiCopilotService>();
 
 var app = builder.Build();
 
