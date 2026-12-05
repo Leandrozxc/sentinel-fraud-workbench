@@ -1,0 +1,204 @@
+@page "/rules"
+@inject FraudWorkbenchService Workbench
+
+<PageTitle>Sentinel — Risk Rules Tuner</PageTitle>
+
+<div class="space-y-6">
+    <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+            <p class="font-mono text-xs uppercase tracking-widest text-accent">Deterministic Policy Engine</p>
+            <h1 class="mt-1 text-2xl font-semibold tracking-tight text-white">Risk Rules &amp; Threshold Tuner</h1>
+            <p class="mt-1 text-xs text-muted">Adjust rule weights and thresholds live to re-score all transactions across connected sessions.</p>
+        </div>
+
+        <div class="flex items-center gap-2.5">
+            <button @onclick="ResetDefaults"
+                    class="rounded-lg border border-borderline bg-surface px-3.5 py-2 text-xs font-medium text-slate-300 hover:border-slate-500 hover:text-white">
+                Reset Defaults
+            </button>
+            <button @onclick="ApplyChanges"
+                    class="rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-white hover:bg-blue-500">
+                Apply &amp; Re-score Live
+            </button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_savedBanner))
+    {
+        <div class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 font-mono text-xs text-emerald-300">
+            @_savedBanner
+        </div>
+    }
+
+    <KpiStrip Kpis="_kpis" />
+
+    <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <!-- Global Score Thresholds -->
+        <div class="card space-y-4 p-5">
+            <div>
+                <h2 class="text-sm font-semibold text-white">Global Alert Thresholds</h2>
+                <p class="text-xs text-muted">Controls when a transaction becomes Elevated vs. Critical.</p>
+            </div>
+
+            <div class="space-y-3 text-xs">
+                <div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-300">Elevated Risk Threshold</span>
+                        <span class="font-mono font-semibold text-amber-400">@_draft.ElevatedThreshold pts</span>
+                    </div>
+                    <input type="range" min="15" max="65" @bind="_draft.ElevatedThreshold" @bind:event="oninput" class="mt-1.5 w-full accent-amber-400" />
+                </div>
+
+                <div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-300">Critical Risk Threshold</span>
+                        <span class="font-mono font-semibold text-red-400">@_draft.CriticalThreshold pts</span>
+                    </div>
+                    <input type="range" min="45" max="95" @bind="_draft.CriticalThreshold" @bind:event="oninput" class="mt-1.5 w-full accent-red-500" />
+                </div>
+            </div>
+        </div>
+
+        <!-- Velocity & Impossible Travel -->
+        <div class="card space-y-4 p-5">
+            <div>
+                <h2 class="text-sm font-semibold text-white">Velocity &amp; Geo-Travel Rules</h2>
+                <p class="text-xs text-muted">Detects rapid burst attacks and Haversine impossible travel.</p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                    <label class="block text-muted">Velocity Window (min)</label>
+                    <input type="number" min="1" max="60" @bind="_draft.VelocityWindowMinutes"
+                           class="mt-1 w-full rounded-lg border border-borderline bg-obsidian px-3 py-2 font-mono text-white" />
+                </div>
+                <div>
+                    <label class="block text-muted">Max TX in Window</label>
+                    <input type="number" min="2" max="10" @bind="_draft.VelocityMaxTransactions"
+                           class="mt-1 w-full rounded-lg border border-borderline bg-obsidian px-3 py-2 font-mono text-white" />
+                </div>
+                <div>
+                    <label class="block text-muted">Impossible Travel (km/h)</label>
+                    <input type="number" min="300" max="2000" step="50" @bind="_draft.ImpossibleTravelMaxSpeedKmh"
+                           class="mt-1 w-full rounded-lg border border-borderline bg-obsidian px-3 py-2 font-mono text-white" />
+                </div>
+                <div>
+                    <label class="block text-muted">Impossible Travel Points</label>
+                    <input type="number" min="10" max="70" @bind="_draft.ImpossibleTravelPoints"
+                           class="mt-1 w-full rounded-lg border border-borderline bg-obsidian px-3 py-2 font-mono text-white" />
+                </div>
+            </div>
+        </div>
+
+        <!-- Amount Anomaly -->
+        <div class="card space-y-4 p-5">
+            <div>
+                <h2 class="text-sm font-semibold text-white">High-Amount Deviation</h2>
+                <p class="text-xs text-muted">Flags checkouts exceeding both account baseline multiplier and floor.</p>
+            </div>
+
+            <div class="grid grid-cols-3 gap-3 text-xs">
+                <div>
+                    <label class="block text-muted">Avg Multiplier (x)</label>
+                    <input type="number" step="0.5" min="1.5" max="15" @bind="_draft.HighAmountMultiplier"
+                           class="mt-1 w-full rounded-lg border border-borderline bg-obsidian px-3 py-2 font-mono text-white" />
+                </div>
+                <div>
+                    <label class="block text-muted">Floor (USD)</label>
+                    <input type="number" step="100" min="200" max="10000" @bind="_draft.HighAmountAbsoluteFloor"
+                           class="mt-1 w-full rounded-lg border border-borderline bg-obsidian px-3 py-2 font-mono text-white" />
+                </div>
+                <div>
+                    <label class="block text-muted">Rule Points</label>
+                    <input type="number" min="5" max="60" @bind="_draft.HighAmountPoints"
+                           class="mt-1 w-full rounded-lg border border-borderline bg-obsidian px-3 py-2 font-mono text-white" />
+                </div>
+            </div>
+        </div>
+
+        <!-- Fraud Ring & Merchant Weights -->
+        <div class="card space-y-4 p-5">
+            <div>
+                <h2 class="text-sm font-semibold text-white">Fraud Ring &amp; Merchant Weights</h2>
+                <p class="text-xs text-muted">Point weights for shared devices, shared IPs, and high-risk merchants.</p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                    <label class="block text-muted">Shared Device Ring (pts)</label>
+                    <input type="number" min="5" max="70" @bind="_draft.SharedDevicePoints"
+                           class="mt-1 w-full rounded-lg border border-borderline bg-obsidian px-3 py-2 font-mono text-white" />
+                </div>
+                <div>
+                    <label class="block text-muted">Shared IP Cluster (pts)</label>
+                    <input type="number" min="5" max="70" @bind="_draft.SharedIpPoints"
+                           class="mt-1 w-full rounded-lg border border-borderline bg-obsidian px-3 py-2 font-mono text-white" />
+                </div>
+                <div>
+                    <label class="block text-muted">High-Risk Merchant (pts)</label>
+                    <input type="number" min="5" max="50" @bind="_draft.HighRiskMerchantPoints"
+                           class="mt-1 w-full rounded-lg border border-borderline bg-obsidian px-3 py-2 font-mono text-white" />
+                </div>
+                <div>
+                    <label class="block text-muted">New/VPN Device High-Val (pts)</label>
+                    <input type="number" min="5" max="50" @bind="_draft.NewDeviceHighValuePoints"
+                           class="mt-1 w-full rounded-lg border border-borderline bg-obsidian px-3 py-2 font-mono text-white" />
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private RiskRuleConfig _draft = new();
+    private WorkbenchKpis _kpis = new(0, 0, 0, 0, 0, 0);
+    private string? _savedBanner;
+
+    protected override void OnInitialized()
+    {
+        LoadFromCurrent();
+        _kpis = Workbench.GetKpis();
+    }
+
+    private void LoadFromCurrent()
+    {
+        var src = Workbench.RuleConfig;
+        _draft = new RiskRuleConfig
+        {
+            VelocityWindowMinutes = src.VelocityWindowMinutes,
+            VelocityMaxTransactions = src.VelocityMaxTransactions,
+            VelocityPoints = src.VelocityPoints,
+            ImpossibleTravelMaxSpeedKmh = src.ImpossibleTravelMaxSpeedKmh,
+            ImpossibleTravelPoints = src.ImpossibleTravelPoints,
+            HighAmountMultiplier = src.HighAmountMultiplier,
+            HighAmountAbsoluteFloor = src.HighAmountAbsoluteFloor,
+            HighAmountPoints = src.HighAmountPoints,
+            SharedDeviceMinAccounts = src.SharedDeviceMinAccounts,
+            SharedDevicePoints = src.SharedDevicePoints,
+            SharedIpMinAccounts = src.SharedIpMinAccounts,
+            SharedIpPoints = src.SharedIpPoints,
+            HighRiskMerchantPoints = src.HighRiskMerchantPoints,
+            NewDeviceHighValuePoints = src.NewDeviceHighValuePoints,
+            ElevatedThreshold = src.ElevatedThreshold,
+            CriticalThreshold = src.CriticalThreshold
+        };
+    }
+
+    private void ApplyChanges()
+    {
+        if (_draft.CriticalThreshold <= _draft.ElevatedThreshold)
+        {
+            _draft.CriticalThreshold = Math.Min(95, _draft.ElevatedThreshold + 10);
+        }
+
+        Workbench.ApplyRuleConfigAndRescore(_draft);
+        _kpis = Workbench.GetKpis();
+        _savedBanner = $"Applied rules & re-scored {_kpis.TotalTransactions} transactions live ({_kpis.CriticalCount} critical, {_kpis.FlaggedCount} flagged). Logged to Audit Trail.";
+    }
+
+    private void ResetDefaults()
+    {
+        _draft = new RiskRuleConfig();
+        ApplyChanges();
+    }
+}

@@ -120,9 +120,8 @@ public sealed class GeminiCopilotService
             using var reader = new StreamReader(stream);
 
             var emittedAny = false;
-            while (!reader.EndOfStream && !ct.IsCancellationRequested)
+            while (!ct.IsCancellationRequested && await reader.ReadLineAsync(ct) is { } line)
             {
-                var line = await reader.ReadLineAsync(ct);
                 if (string.IsNullOrWhiteSpace(line) || !line.StartsWith("data:", StringComparison.Ordinal))
                 {
                     continue;

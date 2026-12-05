@@ -1,0 +1,144 @@
+@page "/audit"
+@implements IDisposable
+@inject FraudWorkbenchService Workbench
+
+<PageTitle>Sentinel — Compliance Audit Trail</PageTitle>
+
+<div class="space-y-6">
+    <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+            <p class="font-mono text-xs uppercase tracking-widest text-accent">Immutable Compliance Ledger</p>
+            <h1 class="mt-1 text-2xl font-semibold tracking-tight text-white">Audit Trail &amp; Case Dispositions</h1>
+            <p class="mt-1 text-xs text-muted">Every analyst disposition, ring freeze, and rule-threshold adjustment is logged with UTC timestamps.</p>
+        </div>
+
+        <input type="text"
+               @bind="_search"
+               @bind:event="oninput"
+               placeholder="Filter by action, target, actor..."
+               class="w-64 rounded-lg border border-borderline bg-panel px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-accent focus:outline-none" />
+    </div>
+
+    <!-- Cases Summary -->
+    <div class="card overflow-hidden">
+        <div class="flex items-center justify-between border-b border-borderline px-5 py-3">
+            <h2 class="text-sm font-semibold text-white">Fraud Cases (@_cases.Count)</h2>
+            <span class="font-mono text-xs text-muted">@_cases.Count(c => c.Status == CaseStatus.Resolved) resolved · @_cases.Count(c => c.Status != CaseStatus.Resolved) open</span>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+                <thead class="border-b border-borderline bg-surface/60 text-[11px] uppercase text-muted">
+                    <tr>
+                        <th class="px-4 py-2.5">Case ID</th>
+                        <th class="px-4 py-2.5">Account</th>
+                        <th class="px-4 py-2.5">Peak Risk</th>
+                        <th class="px-4 py-2.5">Status</th>
+                        <th class="px-4 py-2.5">Disposition</th>
+                        <th class="px-4 py-2.5">AI Artifacts</th>
+                        <th class="px-4 py-2.5">Analyst Notes</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-borderline/60">
+                    @foreach (var c in _cases)
+                    {
+                        var acc = Workbench.GetAccount(c.AccountId);
+                        <tr class="hover:bg-surface/40">
+                            <td class="px-4 py-2.5 font-mono font-semibold text-accent">@c.Id</td>
+                            <td class="px-4 py-2.5">
+                                <span class="font-medium text-white">@acc.HolderName</span>
+                                <span class="ml-1 font-mono text-[10px] text-muted">@c.AccountId (@acc.Status)</span>
+                            </td>
+                            <td class="px-4 py-2.5 font-mono text-slate-200">@c.PeakRiskScore / 100</td>
+                            <td class="px-4 py-2.5 font-mono text-slate-300">@c.Status</td>
+                            <td class="px-4 py-2.5">
+                                <span class="@DispositionBadge(c.Disposition)">@c.Disposition</span>
+                            </td>
+                            <td class="px-4 py-2.5 font-mono text-[10px] text-muted">
+                                @(string.IsNullOrEmpty(c.AiBriefSummary) ? "—" : "Brief") / @(string.IsNullOrEmpty(c.SarReportMarkdown) ? "—" : "SAR")
+                            </td>
+                            <td class="px-4 py-2.5 text-slate-300">@(string.IsNullOrEmpty(c.AnalystNotes) ? "—" : c.AnalystNotes)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Audit Entries -->
+    <div class="card overflow-hidden">
+        <div class="flex items-center justify-between border-b border-borderline px-5 py-3">
+            <h2 class="text-sm font-semibold text-white">Audit Log Events (@FilteredAudit.Count())</h2>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+                <thead class="border-b border-borderline bg-surface/60 text-[11px] uppercase text-muted">
+                    <tr>
+                        <th class="px-4 py-2.5">Event ID</th>
+                        <th class="px-4 py-2.5">Timestamp (UTC)</th>
+                        <th class="px-4 py-2.5">Actor</th>
+                        <th class="px-4 py-2.5">Action</th>
+                        <th class="px-4 py-2.5">Target</th>
+                        <th class="px-4 py-2.5">Details</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-borderline/60">
+                    @foreach (var entry in FilteredAudit)
+                    {
+                        <tr class="hover:bg-surface/40">
+                            <td class="whitespace-nowrap px-4 py-2.5 font-mono text-muted">@entry.Id</td>
+                            <td class="whitespace-nowrap px-4 py-2.5 font-mono text-slate-300">@entry.TimestampUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                            <td class="whitespace-nowrap px-4 py-2.5 font-medium text-white">@entry.Actor</td>
+                            <td class="whitespace-nowrap px-4 py-2.5">
+                                <span class="rounded border border-borderline bg-surface px-2 py-0.5 font-mono text-[10px] text-accent">@entry.Action</span>
+                            </td>
+                            <td class="whitespace-nowrap px-4 py-2.5 font-mono text-slate-200">@entry.TargetId</td>
+                            <td class="px-4 py-2.5 text-slate-300">@entry.Details</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@code {
+    private IReadOnlyList<AuditEntry> _audit = [];
+    private IReadOnlyList<FraudCase> _cases = [];
+    private string _search = string.Empty;
+
+    private IEnumerable<AuditEntry> FilteredAudit => string.IsNullOrWhiteSpace(_search)
+        ? _audit
+        : _audit.Where(a =>
+            a.Action.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || a.TargetId.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || a.Actor.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || a.Details.Contains(_search, StringComparison.OrdinalIgnoreCase));
+
+    protected override void OnInitialized()
+    {
+        Refresh();
+        Workbench.OnChange += HandleChange;
+    }
+
+    private void Refresh()
+    {
+        _audit = Workbench.GetAuditLog();
+        _cases = Workbench.GetCases();
+    }
+
+    private void HandleChange() => InvokeAsync(() =>
+    {
+        Refresh();
+        StateHasChanged();
+    });
+
+    private static string DispositionBadge(CaseDisposition d) => d switch
+    {
+        CaseDisposition.Frozen => "badge-critical",
+        CaseDisposition.Challenged => "badge-elevated",
+        CaseDisposition.Approved => "badge-low",
+        _ => "rounded border border-borderline bg-surface px-2 py-0.5 font-mono text-[10px] text-muted"
+    };
+
+    public void Dispose() => Workbench.OnChange -= HandleChange;
+}

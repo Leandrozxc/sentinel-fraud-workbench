@@ -161,6 +161,127 @@ public sealed class FraudWorkbenchService
         }
     }
 
+    public void ApplyDisposition(string accountId, string? caseId, CaseDisposition disposition, string? analystNotes = null, string actor = "Senior Analyst")
+    {
+        lock (_gate)
+        {
+            if (!_accounts.TryGetValue(accountId, out var account)) return;
+
+            account.Status = disposition switch
+            {
+                CaseDisposition.Frozen => AccountStatus.Frozen,
+                CaseDisposition.Challenged => AccountStatus.Challenged,
+                CaseDisposition.Approved => AccountStatus.Active,
+                _ => account.Status
+            };
+
+            var targetCase = !string.IsNullOrWhiteSpace(caseId)
+                ? _cases.FirstOrDefault(c => c.Id == caseId)
+                : _cases.FirstOrDefault(c => c.AccountId == accountId && c.Status != CaseStatus.Resolved);
+
+            if (targetCase is not null)
+            {
+                targetCase.Disposition = disposition;
+                targetCase.Status = CaseStatus.Resolved;
+                targetCase.AnalystNotes = string.IsNullOrWhiteSpace(analystNotes) ? targetCase.AnalystNotes : analystNotes.Trim();
+                targetCase.ResolvedAtUtc = DateTime.UtcNow;
+            }
+
+            var noteSuffix = string.IsNullOrWhiteSpace(analystNotes) ? "" : $" | Note: {analystNotes.Trim()}";
+            AppendAuditInternal(
+                actor,
+                $"Disposition:{disposition}",
+                targetCase?.Id ?? accountId,
+                $"Account {accountId} ({account.HolderName}) set to {account.Status}.{noteSuffix}");
+        }
+
+        NotifyStateChanged();
+    }
+
+    public int FreezeAccountsRing(IEnumerable<string> accountIds, string reason, string actor = "Senior Analyst")
+    {
+        var frozen = new List<string>();
+        lock (_gate)
+        {
+            foreach (var id in accountIds.Distinct())
+            {
+                if (!_accounts.TryGetValue(id, out var account)) continue;
+                account.Status = AccountStatus.Frozen;
+                frozen.Add(id);
+
+                foreach (var c in _cases.Where(x => x.AccountId == id && x.Status != CaseStatus.Resolved))
+                {
+                    c.Disposition = CaseDisposition.Frozen;
+                    c.Status = CaseStatus.Resolved;
+                    c.AnalystNotes = reason;
+                    c.ResolvedAtUtc = DateTime.UtcNow;
+                }
+            }
+
+            if (frozen.Count > 0)
+            {
+                AppendAuditInternal(
+                    actor,
+                    "RingFreeze",
+                    string.Join(", ", frozen),
+                    $"Bulk-froze {frozen.Count} linked ring account(s). Reason: {reason}");
+            }
+        }
+
+        if (frozen.Count > 0) NotifyStateChanged();
+        return frozen.Count;
+    }
+
+    public void ApplyRuleConfigAndRescore(RiskRuleConfig updated, string actor = "Risk Ops")
+    {
+        lock (_gate)
+        {
+            RuleConfig.VelocityWindowMinutes = updated.VelocityWindowMinutes;
+            RuleConfig.VelocityMaxTransactions = updated.VelocityMaxTransactions;
+            RuleConfig.VelocityPoints = updated.VelocityPoints;
+            RuleConfig.ImpossibleTravelMaxSpeedKmh = updated.ImpossibleTravelMaxSpeedKmh;
+            RuleConfig.ImpossibleTravelPoints = updated.ImpossibleTravelPoints;
+            RuleConfig.HighAmountMultiplier = updated.HighAmountMultiplier;
+            RuleConfig.HighAmountAbsoluteFloor = updated.HighAmountAbsoluteFloor;
+            RuleConfig.HighAmountPoints = updated.HighAmountPoints;
+            RuleConfig.SharedDeviceMinAccounts = updated.SharedDeviceMinAccounts;
+            RuleConfig.SharedDevicePoints = updated.SharedDevicePoints;
+            RuleConfig.SharedIpMinAccounts = updated.SharedIpMinAccounts;
+            RuleConfig.SharedIpPoints = updated.SharedIpPoints;
+            RuleConfig.HighRiskMerchantPoints = updated.HighRiskMerchantPoints;
+            RuleConfig.NewDeviceHighValuePoints = updated.NewDeviceHighValuePoints;
+            RuleConfig.ElevatedThreshold = updated.ElevatedThreshold;
+            RuleConfig.CriticalThreshold = updated.CriticalThreshold;
+
+            var chronological = _transactions.OrderBy(t => t.TimestampUtc).ToList();
+            var replayed = new List<Transaction>(chronological.Count);
+
+            foreach (var tx in chronological)
+            {
+                var (score, level, hits) = _engine.Evaluate(
+                    tx,
+                    _accounts[tx.AccountId],
+                    _devices[tx.DeviceId],
+                    _merchants[tx.MerchantId],
+                    replayed,
+                    RuleConfig);
+
+                tx.RiskScore = score;
+                tx.RiskLevel = level;
+                tx.RuleHits = hits;
+                replayed.Add(tx);
+            }
+
+            AppendAuditInternal(
+                actor,
+                "RulesConfigUpdated",
+                "RISK-ENGINE",
+                $"Re-scored {_transactions.Count} transactions (Elevated>={RuleConfig.ElevatedThreshold}, Critical>={RuleConfig.CriticalThreshold}, HighAmtFloor=${RuleConfig.HighAmountAbsoluteFloor:N0}, VelocityMax={RuleConfig.VelocityMaxTransactions}/{RuleConfig.VelocityWindowMinutes}m).");
+        }
+
+        NotifyStateChanged();
+    }
+
     public IReadOnlyList<Account> GetAccounts()
     {
         lock (_gate) { return _accounts.Values.OrderBy(a => a.Id).ToList(); }
